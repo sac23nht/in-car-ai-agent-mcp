@@ -2,6 +2,9 @@
 !requirements.txt
 !app.py
 !agent.py
+!auth.py
 !car.py
 !mcp_server.py
+!weather_agent.py
+!weather_client.py
 !index.html

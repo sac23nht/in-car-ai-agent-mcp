@@ -15,7 +15,11 @@
 <body>
 <h1>CabinMate</h1>
 <p>Simulated car. No real vehicle is connected.</p>
-<input id="token" type="password" placeholder="Access token">
+<form id="login">
+  <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+  <button>Log in</button>
+  <button type="button" id="logout">Log out</button>
+</form>
 <div id="log"></div>
 <form id="form">
   <input id="message" placeholder="Is my car locked?" maxlength="500" autocomplete="off">
@@ -27,6 +31,7 @@
 <script>
 const $ = id => document.getElementById(id);
 let history = [];
+let token = "";
 
 function say(who, text) {
   const p = document.createElement("p");
@@ -42,7 +47,7 @@ function show(car) {
 async function api(path, body) {
   const res = await fetch(path, {
     method: body ? "POST" : "GET",
-    headers: { "Authorization": "Bearer " + $("token").value,
+    headers: { "Authorization": "Bearer " + token,
                "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined
   });
@@ -71,6 +76,24 @@ $("form").onsubmit = event => {
     show(data.car);
   });
 };
+$("login").onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const data = await api("/login", { password: $("password").value });
+    token = data.token;
+    history = [];
+    $("password").value = "";
+    say("System", "Logged in as " + data.role + " for " + data.expires_in_minutes + " minutes.");
+  });
+};
+$("logout").onclick = () => run(async () => {
+  await api("/logout", {});
+  token = "";
+  history = [];
+  $("log").textContent = "";
+  $("status").textContent = "";
+  $("confirm").hidden = true;
+});
 $("refresh").onclick = () => run(async () => show((await api("/status")).car));
 $("confirm").onclick = () => run(async () => {
   const data = await api("/confirm-unlock", {});

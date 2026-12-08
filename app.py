@@ -1,7 +1,5 @@
-"""Web app: chat page, protected API and remote MCP endpoint at /mcp."""
+"""Web app: login, chat page, protected API and remote MCP endpoint at /mcp."""
 import logging
-import os
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -16,11 +14,11 @@ from openai import RateLimitError  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 import agent  # noqa: E402
+import auth  # noqa: E402
 from mcp_server import car, mcp  # noqa: E402
 
-TOKEN = os.getenv("APP_TOKEN", "")
-if len(TOKEN) < 16:
-    raise RuntimeError("Set APP_TOKEN to a random value of at least 16 characters.")
+auth.check_settings()
+OWNER_ONLY = ("/mcp", "/confirm-unlock")
 
 mcp_app = mcp.streamable_http_app()
 
@@ -35,14 +33,45 @@ app = FastAPI(title="CabinMate", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 
 
+def deny(status, detail):
+    return JSONResponse({"detail": detail}, status_code=status)
+
+
 @app.middleware("http")
-async def require_token(request: Request, call_next):
-    """Everything except the empty chat page needs the token."""
-    if request.url.path != "/":
-        given = request.headers.get("authorization", "")
-        if not secrets.compare_digest(given.encode(), f"Bearer {TOKEN}".encode()):
-            return JSONResponse({"detail": "Invalid token"}, status_code=401)
+async def require_login(request: Request, call_next):
+    """Only the empty chat page and the login are public."""
+    path = request.url.path
+    if path not in ("/", "/login"):
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        claims = auth.read_token(token) if scheme == "Bearer" else None
+        if claims is None:
+            return deny(401, "Please log in")
+        if path.startswith(OWNER_ONLY) and claims["role"] != "owner":
+            return deny(403, "Only the owner may do this")
+        request.state.claims = claims
     return await call_next(request)
+
+
+class Login(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/login")
+def login(body: Login, request: Request):
+    if not auth.allow(f"login:{request.client.host}", limit=5):
+        return deny(429, "Too many login attempts. Wait a minute.")
+    role = auth.role_for(body.password)
+    if role is None:
+        logging.getLogger("uvicorn.error").warning("Failed login")
+        return deny(401, "Wrong password")
+    return {"token": auth.create_token(role), "role": role,
+            "expires_in_minutes": auth.TOKEN_MINUTES}
+
+
+@app.post("/logout")
+def logout(request: Request):
+    auth.revoke(request.state.claims)
+    return {"reply": "Logged out."}
 
 
 class Turn(BaseModel):
@@ -66,10 +95,13 @@ def status():
 
 
 @app.post("/chat")
-async def chat(body: ChatRequest):
+async def chat(body: ChatRequest, request: Request):
+    role = request.state.claims["role"]
+    if not auth.allow(f"chat:{role}", limit=10):
+        return deny(429, "Too many messages. Wait a minute.")
     try:
         reply, tools = await agent.chat(body.message,
-                                        [t.model_dump() for t in body.history])
+                                        [t.model_dump() for t in body.history], role=role)
     except RateLimitError:
         return JSONResponse({"detail": "LLM rate limit reached. Try again later."}, 429)
     except Exception:

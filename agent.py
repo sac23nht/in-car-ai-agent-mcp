@@ -1,5 +1,6 @@
 """Chat agent: an open-weight LLM chooses MCP tools. Works with OpenAI-compatible APIs."""
 import json
+import logging
 import os
 
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -10,9 +11,12 @@ from mcp_server import mcp
 SYSTEM = (
     "You are CabinMate, an assistant for a simulated car. Use the tools to read or change "
     "the car. Never guess the car's state. Report refusals honestly. Unlocking needs the "
-    "user to press the Confirm unlock button. Answer in one or two short sentences."
+    "user to press the Confirm unlock button. When asked to unlock, you must call "
+    "request_unlock first; the button only appears after that call. If asked to protect the car from rain, "
+    "check the weather first. Answer in one or two short sentences."
 )
-MAX_ROUNDS = 4
+MAX_ROUNDS = 6
+READ_ONLY_TOOLS = {"get_status", "health_check", "check_weather"}
 
 
 def make_client():
@@ -22,24 +26,40 @@ def make_client():
     )
 
 
-async def chat(message, history=(), client=None):
+async def chat(message, history=(), client=None, role="viewer"):
     """Return (reply, names of the tools used)."""
+    try:
+        return await _run(message, history, client, role)
+    except Exception as error:
+        # The MCP session wraps errors in a group; raise the real one so callers can handle it.
+        while len(getattr(error, "exceptions", ())) == 1:
+            error = error.exceptions[0]
+        raise error
+
+
+async def _run(message, history, client, role):
     client = client or make_client()
     model = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
     messages = [{"role": "system", "content": SYSTEM}, *history,
                 {"role": "user", "content": message}]
     used = []
+    # Low effort was chosen from the evaluation. Set LLM_REASONING_EFFORT= (empty) to turn off.
+    effort = os.getenv("LLM_REASONING_EFFORT",
+                       "low" if model.startswith("openai/gpt-oss") else "")
+    options = {"reasoning_effort": effort} if effort else {}
 
     async with create_connected_server_and_client_session(mcp._mcp_server) as session:
         listed = await session.list_tools()
         tools = [{"type": "function",
                   "function": {"name": t.name, "description": t.description,
                                "parameters": t.inputSchema}}
-                 for t in listed.tools]
+                 for t in listed.tools
+                 if role == "owner" or t.name in READ_ONLY_TOOLS]
+        allowed = {t["function"]["name"] for t in tools}
 
         for _ in range(MAX_ROUNDS):
             response = await client.chat.completions.create(
-                model=model, messages=messages, tools=tools, temperature=0)
+                model=model, messages=messages, tools=tools, temperature=0, **options)
             answer = response.choices[0].message
             if not answer.tool_calls:
                 return answer.content or "I have no answer for that.", used
@@ -53,13 +73,18 @@ async def chat(message, history=(), client=None):
                                for c in answer.tool_calls],
             })
             for call in answer.tool_calls:
-                try:
-                    arguments = json.loads(call.function.arguments or "{}")
-                    result = await session.call_tool(call.function.name, arguments)
-                    text = " ".join(c.text for c in result.content if c.type == "text")
-                    used.append(call.function.name)
-                except json.JSONDecodeError:
-                    text = "Error: the tool arguments were not valid JSON."
+                name = call.function.name
+                if name not in allowed:  # enforced here, not only hidden from the model
+                    text = "Refused: your role is not allowed to use this tool."
+                else:
+                    try:
+                        arguments = json.loads(call.function.arguments or "{}")
+                        result = await session.call_tool(name, arguments)
+                        text = " ".join(c.text for c in result.content if c.type == "text")
+                        used.append(name)
+                        logging.getLogger("uvicorn.error").info("role=%s tool=%s", role, name)
+                    except json.JSONDecodeError:
+                        text = "Error: the tool arguments were not valid JSON."
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": text})
 
     return "I stopped after too many steps. Please check the car status.", used

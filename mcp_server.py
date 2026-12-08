@@ -5,6 +5,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from car import Car
+from weather_client import ask_weather_agent
 
 car = Car()
 
@@ -22,7 +23,8 @@ mcp = FastMCP(
 
 @mcp.tool()
 def get_status() -> dict:
-    """Read locks, windows, climate, cabin temperature, battery and charging."""
+    """Read locks, windows, climate, cabin temperature, battery and charging.
+    It does not check for faults or warnings; use health_check for that."""
     return car.status()
 
 
@@ -58,5 +60,12 @@ def set_charging(on: bool, limit_percent: int | None = None) -> str:
 
 @mcp.tool()
 def health_check() -> dict:
-    """Read tyre pressures and warnings."""
+    """Check the car for faults: tyre pressures and warnings. Always use this when asked
+    whether anything is wrong, or about problems, health or maintenance."""
     return car.health_check()
+
+
+@mcp.tool()
+async def check_weather(city: str = "Zwickau") -> str:
+    """Ask the weather agent (over A2A) whether rain is likely at the car's city."""
+    return await ask_weather_agent(city)
