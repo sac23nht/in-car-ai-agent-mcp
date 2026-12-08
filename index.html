@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CabinMate</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 34rem; margin: auto; padding: 1rem; }
+  input { width: 100%; box-sizing: border-box; padding: .6rem; margin: .3rem 0; font-size: 1rem; }
+  button { padding: .6rem 1rem; margin: .3rem .3rem .3rem 0; font-size: 1rem; }
+  #log p { margin: .4rem 0; }
+  pre { background: #f2f2f2; padding: .6rem; overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>CabinMate</h1>
+<p>Simulated car. No real vehicle is connected.</p>
+<input id="token" type="password" placeholder="Access token">
+<div id="log"></div>
+<form id="form">
+  <input id="message" placeholder="Is my car locked?" maxlength="500" autocomplete="off">
+  <button id="send">Send</button>
+  <button type="button" id="refresh">Show status</button>
+  <button type="button" id="confirm" hidden>Confirm unlock</button>
+</form>
+<pre id="status"></pre>
+<script>
+const $ = id => document.getElementById(id);
+let history = [];
+
+function say(who, text) {
+  const p = document.createElement("p");
+  p.textContent = who + ": " + text;
+  $("log").appendChild(p);
+}
+
+function show(car) {
+  $("status").textContent = JSON.stringify(car, null, 2);
+  $("confirm").hidden = !car.unlock_waiting_for_confirmation;
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "Authorization": "Bearer " + $("token").value,
+               "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail ? String(data.detail) : "Error " + res.status);
+  return data;
+}
+
+async function run(action) {
+  $("send").disabled = true;
+  try { await action(); } catch (e) { say("Error", e.message); }
+  $("send").disabled = false;
+}
+
+$("form").onsubmit = event => {
+  event.preventDefault();
+  const message = $("message").value.trim();
+  if (!message || $("send").disabled) return;
+  $("message").value = "";
+  say("You", message);
+  run(async () => {
+    const data = await api("/chat", { message, history });
+    say("CabinMate", data.reply + (data.tools.length ? " [" + data.tools.join(", ") + "]" : ""));
+    history = history.concat({ role: "user", content: message },
+      { role: "assistant", content: data.reply.slice(0, 2000) }).slice(-6);
+    show(data.car);
+  });
+};
+$("refresh").onclick = () => run(async () => show((await api("/status")).car));
+$("confirm").onclick = () => run(async () => {
+  const data = await api("/confirm-unlock", {});
+  say("CabinMate", data.reply);
+  show(data.car);
+});
+</script>
+</body>
+</html>
