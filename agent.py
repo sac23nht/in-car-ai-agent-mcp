@@ -2,11 +2,12 @@
 import json
 import logging
 import os
+import re
 
 from mcp.shared.memory import create_connected_server_and_client_session
 from openai import AsyncOpenAI
 
-from mcp_server import mcp
+from mcp_server import car, mcp
 
 SYSTEM = (
     "You are CabinMate, an assistant for a simulated car. Use the tools to read or change "
@@ -22,6 +23,11 @@ SYSTEM_VIEWER = (
     "viewers can only look and that they need to log in with the owner password. "
     "Answer in one or two short sentences."
 )
+NOT_REQUESTED = (
+    "No unlock request is open, so the user sees no popup. If the user wants the car unlocked "
+    "or is looking for the popup or button, call request_unlock now. Otherwise answer without "
+    "saying that an unlock was requested."
+)
 MAX_ROUNDS = 6
 READ_ONLY_TOOLS = {"get_status", "health_check", "check_weather"}
 
@@ -31,6 +37,12 @@ def make_client():
         api_key=os.environ["LLM_API_KEY"],
         base_url=os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1"),
     )
+
+
+def claims_open_request(reply):
+    """True if the reply talks about an unlock request or its confirmation."""
+    text = reply.lower()
+    return "unlock" in text and re.search(r"request|confirm|pop-?up", text) is not None
 
 
 async def chat(message, history=(), client=None, role="viewer"):
@@ -65,11 +77,20 @@ async def _run(message, history, client, role):
                  if role == "owner" or t.name in READ_ONLY_TOOLS]
         allowed = {t["function"]["name"] for t in tools}
 
+        corrected = False
         for _ in range(MAX_ROUNDS):
             response = await client.chat.completions.create(
                 model=model, messages=messages, tools=tools, temperature=0, **options)
             answer = response.choices[0].message
             if not answer.tool_calls:
+                # The model may claim a request that it never made: correct it once.
+                if (role == "owner" and not corrected and "request_unlock" not in used
+                        and not car.unlock_pending()
+                        and claims_open_request(answer.content or "")):
+                    corrected = True
+                    messages += [{"role": "assistant", "content": answer.content},
+                                 {"role": "system", "content": NOT_REQUESTED}]
+                    continue
                 return answer.content or "I have no answer for that.", used
 
             messages.append({

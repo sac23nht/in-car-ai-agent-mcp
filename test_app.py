@@ -211,6 +211,24 @@ def test_llm_errors_are_not_hidden_in_a_group():
         asyncio.run(agent.chat("hi", client=Broken()))
 
 
+def test_false_unlock_claim_is_corrected():
+    """The model says it asked for the unlock, but it did not call the tool."""
+    shared_car.__init__()
+
+    class Forgetful(FakeLLM):
+        async def create(self, messages, **rest):
+            if messages[-1]["role"] == "user":
+                text = "I've already requested the unlock. Press Confirm unlock."
+                return NS(choices=[NS(message=NS(content=text, tool_calls=None))])
+            return await super().create(messages, **rest)
+
+    llm = Forgetful("request_unlock", {})
+    _, used = asyncio.run(agent.chat("Where is the popup?", client=llm, role="owner"))
+    assert used == ["request_unlock"]
+    assert shared_car.unlock_pending() and shared_car.locked
+    shared_car.__init__()
+
+
 def test_model_error_counts_as_failure_without_timing():
     import evaluate
 
