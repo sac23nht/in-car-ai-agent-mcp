@@ -11,7 +11,8 @@ async def ask_weather_agent(city, transport=None):
     url = os.getenv("WEATHER_AGENT_URL", "http://localhost:9000")
     headers = {"Authorization": f"Bearer {os.getenv('WEATHER_AGENT_TOKEN', '')}"}
     try:
-        async with httpx.AsyncClient(headers=headers, timeout=20, transport=transport) as http:
+        # A sleeping free Render service needs about a minute to wake up.
+        async with httpx.AsyncClient(headers=headers, timeout=80, transport=transport) as http:
             client = await create_client(url, ClientConfig(streaming=False, httpx_client=http))
             request = SendMessageRequest(message=new_text_message(city, role=Role.ROLE_USER))
             parts = [get_stream_response_text(e) async for e in client.send_message(request)]
