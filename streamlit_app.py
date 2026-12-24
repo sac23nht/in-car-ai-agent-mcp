@@ -50,7 +50,7 @@ def call(path, body=None):
     headers = {"Authorization": f"Bearer {state.token}"} if state.token else {}
     try:
         response = httpx.request("POST" if body is not None else "GET", API + path,
-                                 json=body, headers=headers, timeout=90)
+                                 json=body, headers=headers, timeout=120)
         data = response.json()
     except (httpx.HTTPError, ValueError):
         st.error(f"Cannot reach the CabinMate backend at {API}.")
@@ -129,7 +129,8 @@ def assistant():
             with st.form("login", border=False):
                 password = st.text_input("Password", type="password")
                 if st.form_submit_button("Start chat", width="stretch") and password:
-                    data = call("/login", {"password": password})
+                    with st.spinner("Logging in. The first visit can take a minute..."):
+                        data = call("/login", {"password": password})
                     if data:
                         state.token, state.role = data["token"], data["role"]
                         state.car = None

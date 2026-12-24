@@ -147,6 +147,15 @@ def test_a2a_wrong_token_is_rejected():
     assert "not available" in answer
 
 
+def test_agent_card_uses_the_render_address(monkeypatch):
+    monkeypatch.setattr(weather_agent, "load_dotenv", lambda: None)
+    monkeypatch.delenv("WEATHER_AGENT_URL")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://weather.example.com")
+    with TestClient(weather_agent.create()) as c:
+        card = c.get("/.well-known/agent-card.json").json()
+    assert card["supportedInterfaces"][0]["url"] == "https://weather.example.com"
+
+
 def test_eval_cases_are_consistent(monkeypatch):
     """A scripted 'perfect model' must pass all 30 cases, or a case itself is wrong."""
     import evaluate

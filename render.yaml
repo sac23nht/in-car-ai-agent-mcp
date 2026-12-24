@@ -1,0 +1,61 @@
+# Render Blueprint: creates three free web services from this repository.
+# Render asks for the "sync: false" values once, when the Blueprint is created.
+services:
+  - type: web
+    name: cabinmate-weather
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn weather_agent:create --factory --host 0.0.0.0 --port $PORT
+    healthCheckPath: /.well-known/agent-card.json
+    envVars:
+      - key: WEATHER_AGENT_TOKEN
+        generateValue: true
+
+  - type: web
+    name: cabinmate-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: openai/gpt-oss-20b
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OWNER_PASSWORD
+        sync: false
+      - key: VIEWER_PASSWORD
+        sync: false
+      - key: WEATHER_AGENT_TOKEN
+        fromService:
+          type: web
+          name: cabinmate-weather
+          envVarKey: WEATHER_AGENT_TOKEN
+      - key: WEATHER_AGENT_URL
+        fromService:
+          type: web
+          name: cabinmate-weather
+          envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: cabinmate
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements-ui.txt
+    startCommand: streamlit run streamlit_app.py --server.address 0.0.0.0 --server.port $PORT --server.headless true
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: CABINMATE_API
+        fromService:
+          type: web
+          name: cabinmate-api
+          envVarKey: RENDER_EXTERNAL_URL

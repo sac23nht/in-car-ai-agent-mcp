@@ -83,5 +83,7 @@ def build_app(token, url, forecast=rain_forecast):
 def create():
     """Used by: uvicorn weather_agent:create --factory --port 9000"""
     load_dotenv()
-    return build_app(os.getenv("WEATHER_AGENT_TOKEN", ""),
-                     os.getenv("WEATHER_AGENT_URL", "http://localhost:9000"))
+    # The address in the agent card. Render sets RENDER_EXTERNAL_URL itself.
+    url = (os.getenv("WEATHER_AGENT_URL") or os.getenv("RENDER_EXTERNAL_URL")
+           or "http://localhost:9000")
+    return build_app(os.getenv("WEATHER_AGENT_TOKEN", ""), url)
