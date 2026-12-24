@@ -15,6 +15,13 @@ SYSTEM = (
     "request_unlock first; the button only appears after that call. If asked to protect the car from rain, "
     "check the weather first. Answer in one or two short sentences."
 )
+SYSTEM_VIEWER = (
+    "You are CabinMate, an assistant for a simulated car. The user is logged in as a viewer, "
+    "who can only read the car's state. Use the tools to read it and never guess. If the user "
+    "wants to change or unlock anything, or asks about the Confirm unlock button, say that "
+    "viewers can only look and that they need to log in with the owner password. "
+    "Answer in one or two short sentences."
+)
 MAX_ROUNDS = 6
 READ_ONLY_TOOLS = {"get_status", "health_check", "check_weather"}
 
@@ -40,7 +47,8 @@ async def chat(message, history=(), client=None, role="viewer"):
 async def _run(message, history, client, role):
     client = client or make_client()
     model = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
-    messages = [{"role": "system", "content": SYSTEM}, *history,
+    system = SYSTEM if role == "owner" else SYSTEM_VIEWER
+    messages = [{"role": "system", "content": system}, *history,
                 {"role": "user", "content": message}]
     used = []
     # Low effort was chosen from the evaluation. Set LLM_REASONING_EFFORT= (empty) to turn off.

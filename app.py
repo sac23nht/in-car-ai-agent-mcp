@@ -18,7 +18,7 @@ import auth  # noqa: E402
 from mcp_server import car, mcp  # noqa: E402
 
 auth.check_settings()
-OWNER_ONLY = ("/mcp", "/confirm-unlock")
+OWNER_ONLY = ("/mcp", "/confirm-unlock", "/deny-unlock")
 
 mcp_app = mcp.streamable_http_app()
 
@@ -114,6 +114,11 @@ async def chat(body: ChatRequest, request: Request):
 @app.post("/confirm-unlock")
 def confirm_unlock():
     return {"reply": car.confirm_unlock(), "car": car.status()}
+
+
+@app.post("/deny-unlock")
+def deny_unlock():
+    return {"reply": car.deny_unlock(), "car": car.status()}
 
 
 app.mount("/", mcp_app)  # serves /mcp; must stay last

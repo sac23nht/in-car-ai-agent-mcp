@@ -117,6 +117,25 @@ def show_message(message):
             st.caption("Tools used: " + ", ".join(message["tools"]))
 
 
+@st.dialog("🔐 Permission needed", dismissible=False)
+def ask_permission():
+    """Human in the loop: the agent asked to unlock, and only the owner can decide."""
+    st.write("CabinMate wants to **unlock the doors**.")
+    st.caption("Nothing happens until you decide. The request expires after 60 seconds.")
+    allow, deny = st.columns(2)
+    path = None
+    if allow.button("🔓 Confirm unlock", type="primary", width="stretch"):
+        path = "/confirm-unlock"
+    if deny.button("Deny", width="stretch"):
+        path = "/deny-unlock"
+    if path:
+        data = call(path, {})
+        if data:
+            state.car = data["car"]
+            state.messages.append({"role": "assistant", "content": data["reply"]})
+            st.rerun()
+
+
 def assistant():
     if not state.token:
         if "notice" in state:
@@ -146,7 +165,6 @@ def assistant():
     with chat_side, st.container(border=True):
         st.markdown(BOT_BAR.format("online"), unsafe_allow_html=True)
         box = st.container(height=300, border=False)
-        actions = st.container()  # filled after the reply, so the button appears at once
         prompt = st.chat_input("Type a message...", max_chars=500)
         with box:
             with st.chat_message("assistant"):
@@ -164,20 +182,11 @@ def assistant():
                     state.messages += [{"role": "user", "content": prompt}, answer]
                     state.car = data["car"]
                     show_message(answer)
-        car = state.car
-        if car and car["unlock_waiting_for_confirmation"] and state.role == "owner":
-            with actions:
-                st.warning("Unlock requested. Confirm within 60 seconds.")
-                if st.button("🔓 Confirm unlock", type="primary", width="stretch"):
-                    data = call("/confirm-unlock", {})
-                    if data:
-                        state.car = data["car"]
-                        state.messages.append({"role": "assistant", "content": data["reply"]})
-                        st.rerun()
 
     with car_side:
         st.image(CAR_ART, width=420)
-        st.markdown(f"**Logged in as {state.role}**")
+        access = "full control" if state.role == "owner" else "read only"
+        st.markdown(f"**Logged in as {state.role}** ({access})")
         car = state.car
         if car:
             left, right = st.columns(2)
@@ -196,6 +205,9 @@ def assistant():
             call("/logout", {})
             state.token, state.car, state.messages = None, None, []
             st.rerun()
+
+    if car and car["unlock_waiting_for_confirmation"] and state.role == "owner":
+        ask_permission()
 
 
 assistant()

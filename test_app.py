@@ -37,6 +37,14 @@ def test_unlock_needs_confirmation():
     assert not car.locked
 
 
+def test_denied_unlock_cannot_be_confirmed():
+    car = Car()
+    car.request_unlock()
+    assert "denied" in car.deny_unlock()
+    car.confirm_unlock()
+    assert car.locked
+
+
 def test_unlock_request_expires():
     car = Car()
     car.request_unlock()
@@ -110,6 +118,7 @@ def test_login_logout_and_rate_limit(client):
 
 def test_viewer_cannot_control(client):
     assert client.post("/confirm-unlock", headers=bearer("viewer")).status_code == 403
+    assert client.post("/deny-unlock", headers=bearer("viewer")).status_code == 403
     assert client.post("/mcp", json={}, headers=bearer("viewer")).status_code == 403
     before = shared_car.climate_on
     llm = FakeLLM("set_climate", {"on": not before})

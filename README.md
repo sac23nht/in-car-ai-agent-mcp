@@ -56,7 +56,7 @@ Stop each app with Ctrl+C. Restart the backend after changing code or `.env`.
 
 - "Is my car locked?"
 - "Warm the car to 22 degrees"
-- "Unlock my car", then press **Confirm unlock** within 60 seconds
+- "Unlock my car" as owner, then choose **Confirm unlock** or **Deny** in the popup within 60 seconds
 - "If it is going to rain in Zwickau, secure my car"
 
 ### Troubleshooting
@@ -143,7 +143,8 @@ minute. A restart also resets the simulated car.
 - Login returns a signed token that expires after 15 minutes; logout revokes it.
 - The viewer role can only read. The owner role can control the car and use `/mcp`.
 - Login and chat are rate limited.
-- The LLM and the MCP tools can only request an unlock. Confirmation is a separate owner action.
+- The LLM and the MCP tools can only request an unlock. Confirmation is a separate owner action
+  (human in the loop): a popup asks the owner to confirm or deny.
 - Temperature and charge limits are checked in code. Windows cannot open while locked.
 - The weather agent requires its own token. Its agent card is public.
 

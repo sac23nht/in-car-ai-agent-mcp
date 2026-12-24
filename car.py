@@ -65,6 +65,13 @@ class Car:
         self.locked = False
         return self._record("confirm_unlock", "Doors unlocked.")
 
+    def deny_unlock(self):
+        """Called by the Deny button only."""
+        if not self.unlock_pending():
+            return self._record("deny_unlock", "Nothing to deny, or it expired.")
+        self.unlock_requested_at = None
+        return self._record("deny_unlock", "Unlock denied. The doors stay locked.")
+
     def set_climate(self, on, temperature=None):
         if temperature is not None:
             if not 16 <= temperature <= 28:
